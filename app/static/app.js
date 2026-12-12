@@ -1,6 +1,17 @@
 import { renderSeverityBar, renderTimelineChart } from "./charts.js";
 import { renderTopology } from "./topology.js";
 
+const PRODUCTION_API_BASE_URL = "https://sentinelops-5jyz.onrender.com";
+const configuredApiBaseUrl = window.SENTINELOPS_API_BASE_URL;
+const isVercelHost = window.location.hostname.endsWith(".vercel.app");
+const API_BASE_URL = (configuredApiBaseUrl ?? (isVercelHost ? PRODUCTION_API_BASE_URL : ""))
+  .trim()
+  .replace(/\/+$/, "");
+
+function apiUrl(path) {
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 const VIEW_TITLES = {
   overview: "Command Overview",
   incidents: "Incident Queue",
@@ -126,8 +137,8 @@ async function fetchTelemetry() {
   state.isRefreshing = true;
   try {
     const [healthRes, telemetryRes] = await Promise.all([
-      fetch("/health", { cache: "no-store" }),
-      fetch("/telemetry", { cache: "no-store" }),
+      fetch(apiUrl("/health"), { cache: "no-store" }),
+      fetch(apiUrl("/telemetry"), { cache: "no-store" }),
     ]);
 
     state.apiHealthy = healthRes.ok;
@@ -265,7 +276,7 @@ async function fetchReport(incidentId, shouldRender = true) {
   state.investigationError = null;
   if (shouldRender) renderInvestigationPanes();
   try {
-    const res = await fetch(`/incidents/${incidentId}/report`, { cache: "no-store" });
+    const res = await fetch(apiUrl(`/incidents/${incidentId}/report`), { cache: "no-store" });
     if (res.ok) {
       const report = await res.json();
       state.reportsCache.set(incidentId, report);
@@ -290,7 +301,7 @@ async function runInvestigation(incidentId) {
   renderInvestigationPanes();
 
   try {
-    const res = await fetch(`/incidents/${incidentId}/investigate`, {
+    const res = await fetch(apiUrl(`/incidents/${incidentId}/investigate`), {
       method: "POST",
     });
     if (!res.ok) {
@@ -316,7 +327,7 @@ async function transitionIncidentStatus(incidentId, status) {
   renderInvestigationPanes();
 
   try {
-    const res = await fetch(`/incidents/${incidentId}/status`, {
+    const res = await fetch(apiUrl(`/incidents/${incidentId}/status`), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
@@ -1131,7 +1142,7 @@ function updateCurlPreview() {
   const severity = document.getElementById("ingest-severity").value;
   const message = document.getElementById("ingest-message").value.trim() || "Database timeout";
   const payload = JSON.stringify({ service_name: service, severity, message });
-  const preview = `curl -X POST ${window.location.origin}/logs \\\n  -H 'Content-Type: application/json' \\\n  -d '${payload.replaceAll("'", "\\'")}'`;
+  const preview = `curl -X POST ${apiUrl("/logs")} \\\n  -H 'Content-Type: application/json' \\\n  -d '${payload.replaceAll("'", "\\'")}'`;
   document.getElementById("ingest-curl-preview").textContent = preview;
 }
 
@@ -1257,7 +1268,7 @@ function bindEvents() {
       let latestIncidentId = null;
 
       for (let i = 0; i < count; i += 1) {
-        const res = await fetch("/logs", {
+        const res = await fetch(apiUrl("/logs"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ service_name: service, severity, message }),
