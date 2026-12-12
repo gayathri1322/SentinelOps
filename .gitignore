@@ -38,6 +38,9 @@ htmlcov/
 # Logs and runtime data
 *.log
 logs/
+*.db
+*.sqlite
+*.sqlite3
 
 # Editor and operating system files
 .vscode/

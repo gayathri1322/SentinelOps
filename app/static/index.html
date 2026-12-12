@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentinelOps — SRE Incident Intelligence Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Subtle low-contrast precision telemetry backdrop -->
+  <div class="telemetry-backdrop" aria-hidden="true">
+    <div class="telemetry-grid-layer"></div>
+    <div class="telemetry-stream-layer"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Left Navigation & Engine Spec Rail -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+            <rect x="2" y="2" width="16" height="16" stroke="#283140" stroke-width="1.25" />
+            <path d="M2 6V2H6M14 2H18V6M18 14V18H14M6 18H2V14" stroke="#8B96A6" stroke-width="1.25" />
+            <line x1="10" y1="5" x2="10" y2="15" stroke="#283140" stroke-width="1" />
+            <line x1="5" y1="10" x2="15" y2="10" stroke="#283140" stroke-width="1" />
+            <rect x="8.25" y="8.25" width="3.5" height="3.5" fill="#2EE6A6" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-name">SENTINELOPS</div>
+          <div class="brand-sub">SRE INCIDENT CONSOLE</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section-label">OPERATIONS</div>
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="overview" type="button">
+          <span class="nav-indicator"></span>
+          <span class="nav-label">Command Overview</span>
+          <span class="nav-meta mono" id="nav-badge-overview">—</span>
+        </button>
+        <button class="nav-item" data-view="incidents" type="button">
+          <span class="nav-indicator"></span>
+          <span class="nav-label">Incident Queue</span>
+          <span class="nav-meta mono" id="nav-badge-incidents">0</span>
+        </button>
+        <button class="nav-item" data-view="logs" type="button">
+          <span class="nav-indicator"></span>
+          <span class="nav-label">Log Telemetry</span>
+          <span class="nav-meta mono" id="nav-badge-logs">0</span>
+        </button>
+        <button class="nav-item" data-view="topology" type="button">
+          <span class="nav-indicator"></span>
+          <span class="nav-label">Service Topology</span>
+          <span class="nav-meta mono" id="nav-badge-services">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-divider"></div>
+
+      <div class="sidebar-section-label">DETECTION RULES</div>
+      <div class="spec-table" id="rules-spec">
+        <div class="spec-row">
+          <span class="spec-key">Critical Log</span>
+          <span class="spec-val mono sev-critical-text">IMMEDIATE</span>
+        </div>
+        <div class="spec-row">
+          <span class="spec-key">Repeat Error</span>
+          <span class="spec-val mono" id="rule-repeat">3× identical</span>
+        </div>
+        <div class="spec-row">
+          <span class="spec-key">Burst Rate</span>
+          <span class="spec-val mono" id="rule-burst">5 / 5m</span>
+        </div>
+        <div class="spec-row">
+          <span class="spec-key">RCA Window</span>
+          <span class="spec-val mono" id="rule-window">-15m / +5m</span>
+        </div>
+      </div>
+
+      <div class="sidebar-divider"></div>
+
+      <div class="sidebar-section-label">INVESTIGATION ENGINE</div>
+      <div class="engine-status-box">
+        <div class="engine-row">
+          <span class="live-dot live-dot-mint" id="engine-dot"></span>
+          <span class="engine-mode mono" id="engine-mode-label">EVIDENCE-BASED</span>
+        </div>
+        <div class="engine-note" id="engine-mode-note">
+          Deterministic log correlation active. Human approval enforced on all recovery actions.
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary btn-full" id="sidebar-ingest-btn" type="button">
+          <span>POST /logs</span>
+          <span class="mono">+ INGEST</span>
+        </button>
+        <div class="storage-note mono">STORE: SQLITE PERSISTENT</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Shell -->
+    <div class="workspace-shell">
+      <!-- Top Telemetry Status Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="topbar-breadcrumb mono">SENTINELOPS</span>
+          <span class="topbar-sep">/</span>
+          <h1 class="topbar-title" id="topbar-view-title">Command Overview</h1>
+          <div class="active-filter-pill hidden" id="service-filter-pill">
+            <span class="mono">SERVICE: <strong id="service-filter-name"></strong></span>
+            <button type="button" class="pill-clear" id="clear-service-filter" title="Clear service filter">×</button>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="status-cluster" title="Backend API health (GET /health)">
+            <span class="live-dot live-dot-mint" id="api-health-dot"></span>
+            <span class="mono status-text" id="api-health-text">API HEALTHY</span>
+          </div>
+          <div class="topbar-divider"></div>
+          <div class="topbar-metric mono" title="Process uptime since server start">
+            <span class="metric-label">UP</span>
+            <span id="process-uptime">00:00:00</span>
+          </div>
+          <div class="topbar-divider"></div>
+          <div class="topbar-metric mono" id="utc-clock">---- --:--:-- UTC</div>
+          <div class="topbar-divider"></div>
+          <div class="poll-controls">
+            <label class="sr-only" for="poll-interval-select">Polling cadence</label>
+            <select id="poll-interval-select" class="select-compact mono" title="Telemetry poll interval">
+              <option value="2000">POLL 2S</option>
+              <option value="5000" selected>POLL 5S</option>
+              <option value="0">PAUSED</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-icon" id="manual-refresh-btn" title="Refresh telemetry now">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2.5V5.5H10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" />
+              </svg>
+            </button>
+          </div>
+          <button type="button" class="btn btn-accent" id="topbar-ingest-btn">Ingest Log</button>
+        </div>
+      </header>
+
+      <!-- Compact Mobile / Tablet View Switcher (<=900px) -->
+      <nav class="mobile-nav-bar" aria-label="Compact Navigation">
+        <button class="mobile-nav-item active" data-view="overview" type="button">Overview</button>
+        <button class="mobile-nav-item" data-view="incidents" type="button">Incidents</button>
+        <button class="mobile-nav-item" data-view="logs" type="button">Logs</button>
+        <button class="mobile-nav-item" data-view="topology" type="button">Topology</button>
+      </nav>
+
+      <!-- Main Scrollable Content -->
+      <main class="workspace-main">
+        <!-- Global API Error Banner (hidden when healthy) -->
+        <div class="api-error-banner hidden" id="api-error-banner" role="alert">
+          <div class="api-error-copy">
+            <span class="badge sev-critical">API ERROR</span>
+            <span class="mono" id="api-error-message">Unable to reach telemetry backend.</span>
+          </div>
+          <button type="button" class="btn btn-ghost" id="api-error-retry-btn">Retry</button>
+        </div>
+
+        <section class="data-scope-bar" aria-label="Telemetry data scope">
+          <div class="data-scope-copy">
+            <span class="scope-mark" aria-hidden="true"></span>
+            <div class="scope-text">
+              <div class="scope-heading">
+                <span class="scope-eyebrow mono">DATA SCOPE</span>
+                <strong id="data-scope-label">Operational view</strong>
+              </div>
+              <p id="data-scope-summary">Loading stored verification record counts…</p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost scope-toggle" id="toggle-verification-records" aria-pressed="false" disabled>
+            Include verification records
+          </button>
+        </section>
+        <!-- VIEW 1: COMMAND OVERVIEW -->
+        <section id="view-overview" class="view-pane active">
+          <!-- 4-Cell Operational Summary Strip -->
+          <div class="kpi-strip" role="region" aria-label="Operational Summary">
+            <div class="kpi-cell">
+              <div class="kpi-header">
+                <span class="kpi-label">INGESTED LOGS</span>
+                <span class="kpi-tag mono">GET /logs</span>
+              </div>
+              <div class="kpi-value mono" id="kpi-total-logs">0</div>
+              <div class="kpi-sub mono" id="kpi-logs-sub">0 normal · 0 anomaly</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-header">
+                <span class="kpi-label">ANOMALY RATE</span>
+                <span class="kpi-tag mono">DETECTOR</span>
+              </div>
+              <div class="kpi-value mono" id="kpi-anomaly-rate">—</div>
+              <div class="kpi-sub mono" id="kpi-anomaly-sub">Awaiting log stream</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-header">
+                <span class="kpi-label">ACTIVE INCIDENTS</span>
+                <span class="kpi-tag mono">UNRESOLVED</span>
+              </div>
+              <div class="kpi-value mono" id="kpi-active-incidents">0</div>
+              <div class="kpi-sub mono" id="kpi-incidents-sub">0 critical · 0 high</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-header">
+                <span class="kpi-label">HUMAN APPROVAL GATE</span>
+                <span class="kpi-tag mono">RCA REVIEW</span>
+              </div>
+              <div class="kpi-value mono" id="kpi-pending-approval">0</div>
+              <div class="kpi-sub mono" id="kpi-approval-sub">0 reports saved</div>
+            </div>
+          </div>
+
+
+          <!-- Split Incident Table + Investigation Workspace -->
+          <div class="split-workspace command-workspace">
+            <div class="panel incident-table-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">Incident Queue</h2>
+                  <span class="panel-subtitle mono" id="overview-incident-count">0 RECORDS</span>
+                </div>
+                <div class="filter-bar">
+                  <select id="filter-status-overview" class="select-compact mono" aria-label="Filter by status">
+                    <option value="all">ALL STATUS</option>
+                    <option value="open">OPEN</option>
+                    <option value="investigated">INVESTIGATED</option>
+                    <option value="acknowledged">ACKNOWLEDGED</option>
+                    <option value="resolved">RESOLVED</option>
+                  </select>
+                  <select id="filter-severity-overview" class="select-compact mono" aria-label="Filter by severity">
+                    <option value="all">ALL SEV</option>
+                    <option value="critical">CRITICAL</option>
+                    <option value="high">HIGH</option>
+                    <option value="medium">MEDIUM</option>
+                    <option value="low">LOW</option>
+                  </select>
+                  <input type="search" id="filter-search-overview" class="input-compact mono" placeholder="Filter incidents…" />
+                </div>
+              </div>
+              <div class="table-scroll" id="overview-incident-table-wrap"></div>
+            </div>
+
+            <div class="panel investigation-panel" id="overview-investigation-pane"></div>
+          </div>
+          <!-- 2-Column Telemetry & Topology Row -->
+          <div class="overview-charts-row">
+            <!-- Telemetry Histogram Panel -->
+            <div class="panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">Log Telemetry &amp; Anomaly Timeline</h2>
+                  <span class="panel-subtitle mono" id="timeline-window-label">REAL BACKEND BUCKETS</span>
+                </div>
+                <div class="legend-row mono">
+                  <span class="legend-item"><i class="swatch swatch-normal"></i>NORMAL</span>
+                  <span class="legend-item"><i class="swatch swatch-error"></i>ERR/WARN</span>
+                  <span class="legend-item"><i class="swatch swatch-anomaly"></i>ANOMALY</span>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="chart-frame" id="overview-timeline-chart"></div>
+                <div class="severity-bar-wrap">
+                  <div class="severity-bar-track" id="severity-bar-track" aria-label="Log severity proportions"></div>
+                  <div class="severity-counts-row mono" id="severity-counts-row">
+                    <span>CRIT: 0</span>
+                    <span>ERR: 0</span>
+                    <span>WARN: 0</span>
+                    <span>INFO: 0</span>
+                    <span>DBG: 0</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtle Animated Network Topology Panel -->
+            <div class="panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">Service Ingestion Topology</h2>
+                  <span class="panel-subtitle mono" id="topology-count-label">0 OBSERVED SERVICES</span>
+                </div>
+                <div class="legend-row mono">
+                  <span class="legend-item"><i class="swatch swatch-mint"></i>NOMINAL</span>
+                  <span class="legend-item"><i class="swatch swatch-amber"></i>DEGRADED</span>
+                  <span class="legend-item"><i class="swatch swatch-anomaly"></i>CRITICAL</span>
+                </div>
+              </div>
+              <div class="panel-body topology-panel-body">
+                <div class="topology-canvas" id="overview-topology-svg"></div>
+                <div class="topology-inspector-strip mono" id="overview-topology-strip">
+                  Click any service node to filter incidents and logs.
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- VIEW 2: DEDICATED INCIDENT QUEUE + WORKSPACE -->
+        <section id="view-incidents" class="view-pane">
+          <div class="split-workspace split-workspace-tall">
+            <div class="panel incident-table-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">All Detected Incidents</h2>
+                  <span class="panel-subtitle mono" id="full-incident-count">0 RECORDS</span>
+                </div>
+                <div class="filter-bar">
+                  <select id="filter-status-full" class="select-compact mono" aria-label="Filter by status">
+                    <option value="all">ALL STATUS</option>
+                    <option value="open">OPEN</option>
+                    <option value="investigated">INVESTIGATED</option>
+                    <option value="acknowledged">ACKNOWLEDGED</option>
+                    <option value="resolved">RESOLVED</option>
+                  </select>
+                  <select id="filter-severity-full" class="select-compact mono" aria-label="Filter by severity">
+                    <option value="all">ALL SEV</option>
+                    <option value="critical">CRITICAL</option>
+                    <option value="high">HIGH</option>
+                    <option value="medium">MEDIUM</option>
+                    <option value="low">LOW</option>
+                  </select>
+                  <input type="search" id="filter-search-full" class="input-compact mono" placeholder="Search ID, service…" />
+                </div>
+              </div>
+              <div class="table-scroll" id="full-incident-table-wrap"></div>
+            </div>
+
+            <div class="panel investigation-panel" id="full-investigation-pane"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: LOG TELEMETRY STREAM -->
+        <section id="view-logs" class="view-pane">
+          <div class="panel log-stream-panel">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <h2 class="panel-title">Ingested Log Telemetry</h2>
+                <span class="panel-subtitle mono" id="logs-view-count">0 EVENTS</span>
+              </div>
+              <div class="filter-bar">
+                <label class="toggle-chip mono">
+                  <input type="checkbox" id="logs-anomaly-only" />
+                  <span>ANOMALIES ONLY</span>
+                </label>
+                <select id="logs-severity-filter" class="select-compact mono" aria-label="Filter logs by severity">
+                  <option value="all">ALL SEVERITIES</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="ERROR">ERROR</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="INFO">INFO</option>
+                  <option value="DEBUG">DEBUG</option>
+                </select>
+                <input type="search" id="logs-search-input" class="input-compact mono" placeholder="Grep logs…" />
+              </div>
+            </div>
+            <div class="table-scroll table-scroll-tall" id="logs-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SERVICE TOPOLOGY -->
+        <section id="view-topology" class="view-pane">
+          <div class="topology-full-layout">
+            <div class="panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">Infrastructure Ingestion Mesh</h2>
+                  <span class="panel-subtitle mono">DERIVED FROM OBSERVED SERVICE TELEMETRY</span>
+                </div>
+                <div class="legend-row mono">
+                  <span class="legend-item"><i class="swatch swatch-mint"></i>NOMINAL</span>
+                  <span class="legend-item"><i class="swatch swatch-amber"></i>DEGRADED</span>
+                  <span class="legend-item"><i class="swatch swatch-anomaly"></i>CRITICAL</span>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="topology-canvas topology-canvas-large" id="full-topology-svg"></div>
+                <div class="topology-inspector-strip mono" id="full-topology-strip">
+                  Select a service node to inspect real-time ingestion counts or filter workspace.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">Observed Services Matrix</h2>
+                  <span class="panel-subtitle mono" id="services-matrix-count">0 SERVICES</span>
+                </div>
+              </div>
+              <div class="table-scroll" id="services-matrix-wrap"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Ingest Log Event Modal (real POST /logs submission) -->
+  <div class="modal-backdrop hidden" id="ingest-modal" role="dialog" aria-modal="true" aria-labelledby="ingest-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="ingest-modal-title">Ingest Application Log</h2>
+          <div class="modal-subtitle mono">POST /logs — Evaluates real-time anomaly rules</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" id="close-ingest-modal" aria-label="Close modal">×</button>
+      </div>
+
+      <form id="ingest-form" class="modal-body">
+        <div class="preset-strip">
+          <span class="preset-label mono">PAYLOAD TEMPLATES:</span>
+          <button type="button" class="btn-chip mono" data-preset="normal">INFO Nominal</button>
+          <button type="button" class="btn-chip mono" data-preset="db-timeout">ERROR DB Timeout</button>
+          <button type="button" class="btn-chip mono" data-preset="critical">CRITICAL Outage</button>
+          <button type="button" class="btn-chip mono" data-preset="oom">ERROR Memory</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="ingest-service" class="field-label mono">SERVICE_NAME</label>
+            <input id="ingest-service" name="service_name" class="input-field mono" type="text" required maxlength="100" value="payments-api" placeholder="e.g. payments-api" />
+          </div>
+          <div class="form-field">
+            <label for="ingest-severity" class="field-label mono">SEVERITY</label>
+            <select id="ingest-severity" name="severity" class="input-field mono">
+              <option value="INFO">INFO</option>
+              <option value="DEBUG">DEBUG</option>
+              <option value="WARNING">WARNING</option>
+              <option value="ERROR" selected>ERROR</option>
+              <option value="CRITICAL">CRITICAL</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="ingest-message" class="field-label mono">MESSAGE</label>
+          <textarea id="ingest-message" name="message" class="input-field mono" rows="3" required maxlength="2000" placeholder="Log message payload…">Database timeout while acquiring connection pool slot</textarea>
+        </div>
+
+        <div class="form-field">
+          <label for="ingest-repeat-count" class="field-label mono">SUBMISSION COUNT (1–5 SEQUENTIAL POSTS)</label>
+          <div class="repeat-row">
+            <input id="ingest-repeat-count" type="number" min="1" max="5" value="1" class="input-field mono input-narrow" />
+            <span class="field-hint">Tip: 3× identical ERROR or 5× ERROR within 5m triggers a high-severity incident.</span>
+          </div>
+        </div>
+
+        <div class="curl-preview-box">
+          <div class="curl-preview-header mono">
+            <span>EQUIVALENT API REQUEST</span>
+            <button type="button" class="btn-link mono" id="copy-curl-btn">COPY CURL</button>
+          </div>
+          <pre class="curl-code mono" id="ingest-curl-preview"></pre>
+        </div>
+
+        <div class="form-feedback mono hidden" id="ingest-feedback"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="cancel-ingest-btn">Cancel</button>
+          <button type="submit" class="btn btn-accent" id="submit-ingest-btn">Dispatch to POST /logs</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
